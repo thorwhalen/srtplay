@@ -1,5 +1,5 @@
 /**
- * SRT parsing and cue lookup — pure functions, no DOM, no dependencies.
+ * SRT parsing and cue lookup — pure functions, no DOM, lookup and formatting come from `@zodal/media/cues`.
  *
  * Reusable outside this app: `parseSrt(text)` turns the text of a SubRip file into
  * sorted cues (times in milliseconds), `cueIndexAt(cues, t)` finds the cue showing
@@ -11,6 +11,10 @@
  * (`X1:... Y1:...`), and blank-line runs. Blocks without a valid timing line are
  * skipped and reported in `skipped` rather than failing the whole file.
  */
+
+import { cueAt, formatTime as formatSeconds } from '@zodal/media/cues';
+
+const MS_PER_S = 1000;
 
 export interface Cue {
   /** Position in the sorted cue list (0-based). */
@@ -70,32 +74,29 @@ export function parseSrt(text: string): ParseResult {
 /**
  * Index of the cue on screen at time `t` (ms), or -1 when none is.
  *
- * When cues overlap, the latest-starting one that still covers `t` wins.
- * Binary search, so it is cheap to call on every animation frame.
+ * When cues overlap, the latest-starting one that still covers `t` wins. The binary
+ * search is `@zodal/media`'s `cueAt` (cheap on every animation frame); the short
+ * look-back below is srtplay's own, for an earlier, longer cue that outlives a later one.
  */
 export function cueIndexAt(cues: readonly Cue[], t: number): number {
   const i = lastStartingAtOrBefore(cues, t);
-  for (let j = i; j >= 0 && j > i - 8; j--) {
+  for (let j = i; j >= 0 && j > i - OVERLAP_LOOKBACK; j--) {
     if (cues[j].end > t) return j;
   }
   return -1;
 }
 
-/** Index of the last cue whose start is <= `t`, or -1. */
+/** How many earlier cues `cueIndexAt` checks when the latest-starting one has ended. */
+const OVERLAP_LOOKBACK = 8;
+
+/**
+ * Index of the last cue whose start is <= `t` (ms), or -1.
+ *
+ * `cueAt` is unit-agnostic apart from its seconds-sized default tolerance, so the
+ * tolerance is switched off: the times here are exact milliseconds.
+ */
 export function lastStartingAtOrBefore(cues: readonly Cue[], t: number): number {
-  let lo = 0;
-  let hi = cues.length - 1;
-  let found = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (cues[mid].start <= t) {
-      found = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return found;
+  return cueAt(cues, t, { epsilonS: 0 });
 }
 
 /** Total length of a cue list: the latest end time (ms). */
@@ -105,12 +106,7 @@ export function durationOf(cues: readonly Cue[]): number {
 
 /** Render milliseconds as `H:MM:SS` (or `M:SS` under an hour). */
 export function formatTime(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const ss = String(s).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+  return formatSeconds(ms / MS_PER_S);
 }
 
 export interface Segment {

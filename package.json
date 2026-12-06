@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@zodal/core": "^0.2.0",
+    "@zodal/media": "^0.2.0",
     "@zodal/store": "^0.2.0",
     "@zodal/store-localstorage": "^0.2.0",
     "immer": "^11.1.18",

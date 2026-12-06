@@ -60,6 +60,23 @@ describe('cueIndexAt', () => {
   });
 });
 
+describe('cueIndexAt with overlap and gaps', () => {
+  const cue = (index: number, start: number, end: number) => ({ index, start, end, text: String(index) });
+  const cues = [cue(0, 0, 10_000), cue(1, 2_000, 3_000), cue(2, 20_000, 21_000)];
+
+  it('falls back to the longer, earlier cue after a later one ends', () => {
+    expect(cueIndexAt(cues, 2_500)).toBe(1);
+    expect(cueIndexAt(cues, 5_000)).toBe(0);
+  });
+
+  it('is -1 in the gap after the last covering cue, and before the first cue', () => {
+    expect(cueIndexAt(cues, 10_000)).toBe(-1);
+    expect(cueIndexAt(cues, 15_000)).toBe(-1);
+    expect(cueIndexAt(cues, 21_000)).toBe(-1);
+    expect(cueIndexAt([cue(0, 500, 900)], 499)).toBe(-1);
+  });
+});
+
 describe('helpers', () => {
   it('durationOf is the latest end', () => {
     expect(durationOf(parseSrt(tiny).cues)).toBe(12000);
