@@ -29,7 +29,7 @@ afterEach(() => {
 describe('the player screen', () => {
   it('says beside the file name how many blocks were left out, and nothing when none was', () => {
     act(() => player.loadSrtText('a.srt', `${SRT}No time here\n\nNor here`));
-    expect(host.querySelector('.topbar')!.textContent).toContain('2 blocks without a valid time left out');
+    expect(host.querySelector('.topbar')!.textContent).toContain('2 blocks left out');
     act(() => player.loadSrtText('b.srt', SRT));
     expect(host.querySelector('.topbar')!.textContent).not.toContain('left out');
   });

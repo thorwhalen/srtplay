@@ -10,7 +10,8 @@
  * milliseconds, 1-digit hours, trailing position hints after the end time
  * (`X1:... Y1:...`), blank-line runs, and a missing blank line between two cues
  * (a timing line always starts a cue). Text without a valid timing line is left out
- * and counted in `skipped` rather than failing the whole file.
+ * and counted in `skipped` rather than failing the whole file; a number on its own or a
+ * `WEBVTT` header is left out without counting, since nothing anybody says is lost with it.
  */
 
 import { cueAt, formatTime as formatSeconds } from '@zodal/media/cues';
@@ -37,6 +38,8 @@ export interface ParseResult {
 const TIMESTAMP = String.raw`(\d{1,3}):(\d{1,2}):(\d{1,2})[,.](\d{1,3})`;
 const TIMING_LINE = new RegExp(`^\\s*${TIMESTAMP}\\s*-->\\s*${TIMESTAMP}`);
 const CUE_NUMBER = /^\s*\d+\s*$/;
+/** Blocks without a time in which nothing is said: a cue number cut off from its cue, a WebVTT header. */
+const NOTHING_SAID = /^\s*(\d+|WEBVTT\b.*)\s*$/;
 
 function toMs(h: string, m: string, s: string, frac: string): number {
   // "5" after the comma means 500 ms, not 5 ms.
@@ -56,18 +59,19 @@ export function parseSrt(text: string): ParseResult {
     if (lines[0] === '') continue;
     const timings = lines.flatMap((line, at) => (TIMING_LINE.test(line) ? [at] : []));
     // One line above the first timing is its number, right or wrong; more is text without a time.
-    if (timings.length === 0 || timings[0] > 1) skipped += 1;
+    if (timings.length === 0 ? lines.length > 1 || !NOTHING_SAID.test(lines[0]) : timings[0] > 1) skipped += 1;
+    // Whether the block numbers its cues: said by its first one, and until a cue comes without a number.
+    let numbered = timings[0] > 0 && CUE_NUMBER.test(lines[timings[0] - 1]);
     timings.forEach((at, i) => {
       const m = TIMING_LINE.exec(lines[at])!;
       const start = toMs(m[1], m[2], m[3], m[4]);
       const end = toMs(m[5], m[6], m[7], m[8]);
       const next = timings[i + 1] ?? lines.length;
-      // A number right above the next timing is that cue's, where this cue has one too;
+      // A number right above the next timing is that cue's, where the cues are numbered;
       // in a file without cue numbers it is something somebody says.
-      const nextIsNumbered = i + 1 < timings.length && next - 1 > at && CUE_NUMBER.test(lines[next - 1]);
-      const numbered = at > 0 && CUE_NUMBER.test(lines[at - 1]);
+      numbered &&= i + 1 < timings.length && next - 1 > at && CUE_NUMBER.test(lines[next - 1]);
       const cueText = lines
-        .slice(at + 1, numbered && nextIsNumbered ? next - 1 : next)
+        .slice(at + 1, numbered ? next - 1 : next)
         .join('\n')
         .trim();
       raw.push({ start, end: Math.max(end, start), text: cueText });

@@ -6,7 +6,8 @@
  *
  * Where playback stopped is kept apart from the texts: it is written every few seconds, and
  * writing one entry of localStorage writes the whole of it. A record from before that split
- * still holds its position; it is read until the file is opened again or played.
+ * still holds its position; it is read until the file is opened again or played, and again if a
+ * page of the older version writes one later.
  */
 import type { DataProvider } from '@zodal/store';
 import { createLocalStorageProvider } from '@zodal/store-localstorage';
@@ -52,6 +53,8 @@ export function recentStore(
   files: DataProvider<StoredFile> = createLocalStorageProvider<StoredFile>({ storageKey: RECENT_KEY }),
   places: DataProvider<Place> = createLocalStorageProvider<Place>({ storageKey: PLACES_KEY }),
 ) {
+  /** Files whose text on screen is not the one stored under their name (not yet, or there was no room). */
+  const unstored = new Set<string>();
   /** The files with their places, the last used first. */
   const all = async (): Promise<RecentFile[]> => {
     try {
@@ -59,8 +62,9 @@ export function recentStore(
       const placeOf = new Map(at.map((p) => [p.id, p]));
       return kept
         .map((f) => {
-          const { position = 0, done = false } = placeOf.get(f.id) ?? f;
-          return { id: f.id, text: f.text, position, done, at: Math.max(f.at, placeOf.get(f.id)?.at ?? 0) };
+          const place = placeOf.get(f.id);
+          const { position = 0, done = false } = place && (f.position === undefined || place.at >= f.at) ? place : f;
+          return { id: f.id, text: f.text, position, done, at: Math.max(f.at, place?.at ?? 0) };
         })
         .sort((a, b) => b.at - a.at);
     } catch {
@@ -71,11 +75,16 @@ export function recentStore(
     all,
     /** A file was opened: it goes to the top, keeping where it stopped before; the list keeps RECENT_MAX. */
     async opened(name: string, text: string): Promise<RecentFile> {
+      unstored.add(name);
       const list = await all();
       const was = list.find((r) => r.id === name && r.text === text);
       const place: Place = { id: name, position: was?.position ?? 0, done: was?.done ?? false, at: Date.now() };
       // The place goes with the text: when a new text was not stored, the old one keeps its own.
-      if (await put(files, { id: name, text, at: place.at })) await put(places, place);
+      if (await put(files, { id: name, text, at: place.at })) {
+        // No room for the place on its own: it goes back in the record it came from.
+        if (!(await put(places, place))) await put(files, { ...place, text });
+        unstored.delete(name);
+      }
       for (const old of list.filter((r) => r.id !== name).slice(RECENT_MAX - 1)) {
         await files.delete(old.id).catch(() => undefined);
         await places.delete(old.id).catch(() => undefined);
@@ -84,6 +93,7 @@ export function recentStore(
     },
     /** Where playback is now (and whether it reached the end). */
     async progress(name: string, position: number, atEnd: boolean): Promise<void> {
+      if (unstored.has(name)) return; // the place kept is that of another text
       const was = await places.getOne(name).catch(() => null);
       if (!was) return; // `opened` makes the place
       await put(places, { id: name, position: atEnd ? 0 : position, done: was.done || atEnd, at: Date.now() });

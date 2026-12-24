@@ -132,6 +132,9 @@ select:focus-visible,
 .file-note {
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .file-name {

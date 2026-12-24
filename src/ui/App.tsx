@@ -128,7 +128,11 @@ export function App() {
           <span className="file-name" title={fileName ?? undefined}>
             {fileName ?? ''}
           </span>
-          {skipped > 0 && <span className="file-note">{skipped === 1 ? '1 block without a valid time left out' : `${skipped} blocks without a valid time left out`}</span>}
+          {skipped > 0 && (
+            <span className="file-note" title="Text in the file without a valid time is not shown">
+              {skipped === 1 ? '1 block left out' : `${skipped} blocks left out`}
+            </span>
+          )}
         </div>
         <button type="button" className="icon" onClick={byId('file.open').run} title="Open an .srt file (O)">
           Open

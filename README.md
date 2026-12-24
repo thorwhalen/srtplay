@@ -34,7 +34,7 @@ Live at <https://apps.thorwhalen.com/srtplay/>.
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # vitest: parser, clock, settings
+npm test         # vitest: parser, clock, settings, recent files, the screen
 npm run build    # type-check + production build into dist/
 ```
 

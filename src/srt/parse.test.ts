@@ -42,6 +42,19 @@ describe('parseSrt', () => {
     expect(cues.map(c => c.text)).toEqual(['The answer?\n42', 'Yes.']);
   });
 
+  it('keeps every number that is said there, a countdown included', () => {
+    const at = (n: number) => `00:00:0${n},000 --> 00:00:0${n},900\n`;
+    const words = (text: string) => parseSrt(text).cues.map(c => c.text);
+    expect(words(`${at(1)}Pick a number\n42\n${at(2)}Another\n7\n${at(3)}Done`)).toEqual(['Pick a number\n42', 'Another\n7', 'Done']);
+    expect(words(`${at(1)}3\n${at(2)}2\n${at(3)}1`)).toEqual(['3', '2', '1']);
+  });
+
+  it('does not count what says nothing: a number cut off from its cue, a WebVTT header', () => {
+    const { cues, skipped } = parseSrt('WEBVTT\n\n1\n\n00:00:01,000 --> 00:00:02,000\nOne\n\n2');
+    expect(cues.map(c => c.text)).toEqual(['One']);
+    expect(skipped).toBe(0);
+  });
+
   it('keeps the cue that follows text without a time, and counts that text', () => {
     const { cues, skipped } = parseSrt('Some words\nwithout a time\n2\n00:00:03,000 --> 00:00:04,000\nTwo');
     expect(cues.map(c => c.text)).toEqual(['Two']);
