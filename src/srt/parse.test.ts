@@ -31,6 +31,23 @@ describe('parseSrt', () => {
     expect(parseSrt(crlf).cues).toEqual(cues);
   });
 
+  it('starts a cue at every timing line, with or without a blank line before it', () => {
+    const two = parseSrt('1\n00:00:01,000 --> 00:00:02,000\nOne\n2\n00:00:03,000 --> 00:00:04,000\nTwo\nlines\n00:00:05,000 --> 00:00:06,000\nThree');
+    expect(two.cues.map(c => [c.start, c.text])).toEqual([[1000, 'One'], [3000, 'Two\nlines'], [5000, 'Three']]);
+    expect(two.skipped).toBe(0);
+  });
+
+  it('keeps a number that is said, in a file without cue numbers', () => {
+    const { cues } = parseSrt('00:00:01,000 --> 00:00:02,000\nThe answer?\n42\n00:00:03,000 --> 00:00:04,000\nYes.');
+    expect(cues.map(c => c.text)).toEqual(['The answer?\n42', 'Yes.']);
+  });
+
+  it('keeps the cue that follows text without a time, and counts that text', () => {
+    const { cues, skipped } = parseSrt('Some words\nwithout a time\n2\n00:00:03,000 --> 00:00:04,000\nTwo');
+    expect(cues.map(c => c.text)).toEqual(['Two']);
+    expect(skipped).toBe(1);
+  });
+
   it('returns nothing for empty input', () => {
     expect(parseSrt('')).toEqual({ cues: [], skipped: 0 });
   });

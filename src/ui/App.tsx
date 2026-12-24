@@ -12,7 +12,7 @@ import { recent, type RecentFile } from '../settings/recent';
 
 export function App() {
   const state = usePlayer();
-  const { cues, clock, settings, fileName, error } = state;
+  const { cues, clock, settings, fileName, skipped, error } = state;
   const fileInput = useRef<HTMLInputElement>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -20,16 +20,17 @@ export function App() {
   const [preview, setPreview] = useState<number | null>(null);
 
   const frameNow = useFrameNow(clock.playing);
-  const position = preview ?? player.currentPosition(state);
-  void frameNow; // the frame tick is what makes `position` move
+  const playhead = player.currentPosition(state);
+  const position = preview ?? playhead; // what is drawn: while the bar is dragged, the point under the finger
+  void frameNow; // the frame tick is what makes `playhead` move
   const cueIndex = player.cueIndexAtPosition(state, position);
   const lastStarted = lastStartingAtOrBefore(cues, position - settings.offsetMs);
   useWakeLock(clock.playing);
 
   // Pause at the end rather than sitting "playing" on an empty screen.
   useEffect(() => {
-    if (clock.playing && position >= clock.duration) player.pausePlayback();
-  }, [clock.playing, clock.duration, position]);
+    if (clock.playing && playhead >= clock.duration) player.pausePlayback();
+  }, [clock.playing, clock.duration, playhead]);
 
   // Where playback is goes to the recent list: on pause, every few seconds while playing, on leaving.
   useEffect(() => {
@@ -123,9 +124,12 @@ export function App() {
 
       <header className="topbar">
         <span className="brand">srtplay</span>
-        <span className="file-name" title={fileName ?? undefined}>
-          {fileName ?? ''}
-        </span>
+        <div className="file">
+          <span className="file-name" title={fileName ?? undefined}>
+            {fileName ?? ''}
+          </span>
+          {skipped > 0 && <span className="file-note">{skipped === 1 ? '1 block without a valid time left out' : `${skipped} blocks without a valid time left out`}</span>}
+        </div>
         <button type="button" className="icon" onClick={byId('file.open').run} title="Open an .srt file (O)">
           Open
         </button>

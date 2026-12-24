@@ -1,19 +1,24 @@
 /**
  * Recent files: the last subtitle files opened, with where playback stopped, so one tap reopens
  * a file at that point (a file picked from disk cannot be reopened by name, so its text is kept;
- * .srt files are small). The seam is a zodal `DataProvider`, like settings: this browser's
+ * .srt files are small). The seam is two zodal `DataProvider`s, like settings: this browser's
  * localStorage by default.
+ *
+ * Where playback stopped is kept apart from the texts: it is written every few seconds, and
+ * writing one entry of localStorage writes the whole of it. A record from before that split
+ * still holds its position; it is read until the file is opened again or played.
  */
 import type { DataProvider } from '@zodal/store';
 import { createLocalStorageProvider } from '@zodal/store-localstorage';
 
 export const RECENT_KEY = 'srtplay:recent';
+export const PLACES_KEY = 'srtplay:recent-places';
 export const RECENT_MAX = 10;
 
-export interface RecentFile {
-  /** The file name (its id: the same name again is the same file). */
+/** Where playback of a file stopped. */
+export interface Place {
+  /** The file name. */
   id: string;
-  text: string;
   /** Timeline position (ms) where playback stopped. */
   position: number;
   /** Played to the end once. */
@@ -21,21 +26,45 @@ export interface RecentFile {
   at: number;
 }
 
-export function recentStore(provider: DataProvider<RecentFile> = createLocalStorageProvider<RecentFile>({ storageKey: RECENT_KEY })) {
+/** A file as stored: its text, and in records from before the split, its place too. */
+export interface StoredFile extends Pick<Place, 'id' | 'at'>, Partial<Pick<Place, 'position' | 'done'>> {
+  text: string;
+}
+
+export interface RecentFile extends Place {
+  /** The file name (its id: the same name again is the same file). */
+  id: string;
+  text: string;
+}
+
+/** Writes a record, whether or not there is one; says whether it is stored. */
+async function put<T extends { id: string }>(provider: DataProvider<T>, rec: T): Promise<boolean> {
+  try {
+    if (provider.upsert) await provider.upsert(rec);
+    else await provider.update(rec.id, rec).catch(() => provider.create(rec));
+    return true;
+  } catch {
+    return false; // storage full or blocked
+  }
+}
+
+export function recentStore(
+  files: DataProvider<StoredFile> = createLocalStorageProvider<StoredFile>({ storageKey: RECENT_KEY }),
+  places: DataProvider<Place> = createLocalStorageProvider<Place>({ storageKey: PLACES_KEY }),
+) {
+  /** The files with their places, the last used first. */
   const all = async (): Promise<RecentFile[]> => {
     try {
-      const { data } = await provider.getList({ sort: [{ id: 'at', desc: true }] });
-      return data;
+      const [{ data: kept }, { data: at }] = await Promise.all([files.getList({}), places.getList({})]);
+      const placeOf = new Map(at.map((p) => [p.id, p]));
+      return kept
+        .map((f) => {
+          const { position = 0, done = false } = placeOf.get(f.id) ?? f;
+          return { id: f.id, text: f.text, position, done, at: Math.max(f.at, placeOf.get(f.id)?.at ?? 0) };
+        })
+        .sort((a, b) => b.at - a.at);
     } catch {
       return []; // blocked storage: nothing recent, the player still works
-    }
-  };
-  const put = async (rec: RecentFile) => {
-    try {
-      if (provider.upsert) await provider.upsert(rec);
-      else await provider.update(rec.id, rec).catch(() => provider.create(rec));
-    } catch {
-      /* storage full or blocked */
     }
   };
   return {
@@ -44,16 +73,20 @@ export function recentStore(provider: DataProvider<RecentFile> = createLocalStor
     async opened(name: string, text: string): Promise<RecentFile> {
       const list = await all();
       const was = list.find((r) => r.id === name && r.text === text);
-      const rec: RecentFile = { id: name, text, position: was?.position ?? 0, done: was?.done ?? false, at: Date.now() };
-      await put(rec);
-      for (const old of list.filter((r) => r.id !== name).slice(RECENT_MAX - 1)) await provider.delete(old.id).catch(() => undefined);
-      return rec;
+      const place: Place = { id: name, position: was?.position ?? 0, done: was?.done ?? false, at: Date.now() };
+      // The place goes with the text: when a new text was not stored, the old one keeps its own.
+      if (await put(files, { id: name, text, at: place.at })) await put(places, place);
+      for (const old of list.filter((r) => r.id !== name).slice(RECENT_MAX - 1)) {
+        await files.delete(old.id).catch(() => undefined);
+        await places.delete(old.id).catch(() => undefined);
+      }
+      return { ...place, text };
     },
     /** Where playback is now (and whether it reached the end). */
     async progress(name: string, position: number, atEnd: boolean): Promise<void> {
-      const was = (await all()).find((r) => r.id === name);
-      if (!was) return;
-      await put({ ...was, position: atEnd ? 0 : position, done: was.done || atEnd, at: Date.now() });
+      const was = await places.getOne(name).catch(() => null);
+      if (!was) return; // `opened` makes the place
+      await put(places, { id: name, position: atEnd ? 0 : position, done: was.done || atEnd, at: Date.now() });
     },
   };
 }
