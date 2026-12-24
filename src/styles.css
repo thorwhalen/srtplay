@@ -122,9 +122,22 @@ select:focus-visible,
   color: var(--accent);
 }
 
-.file-name {
+.file {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-note {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-name {
   color: var(--muted);
   font-size: 14px;
   white-space: nowrap;

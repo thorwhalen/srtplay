@@ -29,11 +29,11 @@ const PREV_CUE_GRACE_MS = 1_500;
 export interface PlayerState {
   fileName: string | null;
   cues: Cue[];
+  /** Blocks of the open file left out for want of a valid time. */
   skipped: number;
   error: string | null;
   clock: clock.Clock;
   settings: Settings;
-  settingsLoaded: boolean;
 }
 
 const now = () => performance.now();
@@ -46,7 +46,6 @@ export const usePlayer = create<PlayerState>()(
     error: null,
     clock: clock.makeClock(0, DEFAULT_SETTINGS.speed),
     settings: DEFAULT_SETTINGS,
-    settingsLoaded: false,
   })),
 );
 
@@ -64,7 +63,6 @@ export async function initSettings(custom?: SettingsStorage): Promise<void> {
   set(s => {
     s.settings = settings;
     s.clock = clock.setSpeed(s.clock, now(), settings.speed);
-    s.settingsLoaded = true;
   });
 }
 
@@ -169,7 +167,7 @@ export function seekBy(deltaMs: number): void {
   seekTo(currentPosition() + deltaMs);
 }
 
-/** Jump to the start of the next (+1) or previous (-1) cue. */
+/** Jump to the start of the next (+1) or previous (-1) cue. After the last cue has started there is no next one. */
 export function jumpCue(direction: 1 | -1): void {
   const state = get();
   const { cues } = state;
@@ -179,7 +177,8 @@ export function jumpCue(direction: 1 | -1): void {
   const i = lastStartingAtOrBefore(cues, t);
   let target: number;
   if (direction === 1) {
-    target = Math.min(i + 1, cues.length - 1);
+    if (i + 1 >= cues.length) return;
+    target = i + 1;
   } else {
     const intoCue = i >= 0 ? t - cues[i].start : 0;
     target = Math.max(intoCue < PREV_CUE_GRACE_MS ? i - 1 : i, 0);
